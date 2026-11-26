@@ -2,8 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
-import { defineConfig, type Plugin, type ViteDevServer } from "vite";
-import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
+import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from "vite";
 
 // =============================================================================
 // Manus Debug Collector - Vite Plugin
@@ -149,7 +148,29 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
+/**
+ * Analytics (Umami): mantém a integração existente, mas só inclui o script
+ * quando VITE_ANALYTICS_ENDPOINT e VITE_ANALYTICS_WEBSITE_ID estão definidas.
+ * Sem elas, o script gerava uma requisição quebrada para "%VITE_ANALYTICS_ENDPOINT%/umami".
+ */
+function analyticsGuard(): Plugin {
+  return {
+    name: "analytics-guard",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        const mode = ctx.server ? "development" : "production";
+        const env = { ...loadEnv(mode, PROJECT_ROOT, "VITE_"), ...process.env };
+        if (env.VITE_ANALYTICS_ENDPOINT && env.VITE_ANALYTICS_WEBSITE_ID) return html;
+        return html.replace(/\s*<script[^>]*%VITE_ANALYTICS_ENDPOINT%[\s\S]*?<\/script>/, "");
+      },
+    },
+  };
+}
+
+// O runtime do Manus foi removido do build: ele injetava ~360 KB de script inline
+// no index.html de produção. O coletor de logs continua ativo apenas em dev.
+const plugins = [analyticsGuard(), react(), tailwindcss(), vitePluginManusDebugCollector()];
 
 export default defineConfig({
   plugins,
